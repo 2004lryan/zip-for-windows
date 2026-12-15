@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "zip-for-windows"
+dynamic = ["version"]
+description = "Create ZIP archives on macOS whose file names read correctly on Windows (Chinese, Japanese, Korean and more)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Panlin Li" }]
+keywords = ["zip", "windows", "macos", "finder", "encoding", "gbk", "shift_jis", "unicode", "mojibake"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: MacOS X",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: MacOS",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Archiving :: Compression",
+    "Natural Language :: Chinese (Simplified)",
+    "Natural Language :: Chinese (Traditional)",
+    "Natural Language :: Japanese",
+    "Natural Language :: Korean",
+]
+
+[project.urls]
+Homepage = "https://github.com/2004lryan/zip-for-windows"
+Issues = "https://github.com/2004lryan/zip-for-windows/issues"
+
+[project.scripts]
+zipwin = "zip_for_windows.cli:main"
+
+[tool.hatch.version]
+path = "src/zip_for_windows/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/zip_for_windows"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

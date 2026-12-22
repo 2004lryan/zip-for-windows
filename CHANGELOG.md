@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A folder that cannot be read now stops the run with an error; it used to be stored empty while zipwin reported success.
+- Warn about links to folders, broken links, special files and individually selected items that are left out, also in the Quick Action's notification.
+
 ## 0.1.0 (2026-12-16)
 
 - First release: `zipwin` command, Python API, `--check` for received archives, and a Finder Quick Action installer.

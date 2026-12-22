@@ -378,3 +378,62 @@ def test_names_that_one_code_page_stores_alike_are_kept_apart(tmp_path):
     files = [n for n in on_windows if not n.endswith("/")]
     assert len({n.lower() for n in files}) == len(files) == 2
     assert ("src/a\uff5eb.txt", "src/a\uff5eb (2).txt") in result.renamed
+
+
+# ------------------------------------------------------------------ nothing goes missing silently
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a user the permission applies to")
+def test_unreadable_folder_fails_instead_of_going_missing(tmp_path, capsys):
+    tree(tmp_path, {"d/locked/important.txt": b"1", "d/open/b.txt": b"2"})
+    locked = tmp_path / "d" / "locked"
+    locked.chmod(0)
+    out = tmp_path / "o.zip"
+    try:
+        assert cli.main([str(tmp_path / "d"), "-o", str(out), "--codepage", "gbk", "--no-config"]) == 1
+    finally:
+        locked.chmod(0o755)
+    assert "locked" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_links_that_cannot_be_stored_are_reported(tmp_path):
+    tree(tmp_path, {"d/real/a.txt": b"1", "e.txt": b"2"})
+    os.symlink("real", tmp_path / "d" / "folder-link")
+    os.symlink("nowhere", tmp_path / "d" / "broken")
+    os.symlink("../e.txt", tmp_path / "d" / "file-link.txt")
+    result = make_zip([str(tmp_path / "d")], str(tmp_path / "o.zip"))
+    assert result.warnings == [
+        "d/folder-link: left out (link to a folder)",
+        "d/broken: left out (broken link)",
+    ]
+    with zipfile.ZipFile(result.path) as zf:
+        assert zf.read("d/file-link.txt") == b"2"
+
+
+def test_selected_items_that_are_excluded_are_reported(tmp_path, capsys):
+    tree(tmp_path, {"v.txt": b"1", ".env": b"2", "d/.hidden": b"3"})
+    os.symlink("d", tmp_path / "link")
+    items = [str(tmp_path / name) for name in ("v.txt", ".env", "link", "d")]
+    assert cli.main([*items, "-o", str(tmp_path / "o.zip"), "--codepage", "gbk", "--no-config"]) == 0
+    err = capsys.readouterr().err
+    assert "warning: .env: left out (hidden; use --keep-hidden to keep it)" in err
+    assert "warning: link: left out (link to a folder)" in err
+    assert "d/.hidden" not in err  # inside a folder, leaving hidden files out is the documented default
+
+
+def test_error_says_why_nothing_was_left_to_compress(tmp_path):
+    tree(tmp_path, {"d/a.txt": b"1"})
+    os.symlink("d", tmp_path / "link")
+    with pytest.raises(ValueError, match=r"nothing to compress: link: left out \(link to a folder\)"):
+        make_zip([str(tmp_path / "link")], str(tmp_path / "o.zip"))
+
+
+def test_notification_mentions_what_was_left_out(tmp_path, monkeypatch):
+    tree(tmp_path, {"d/a.txt": b"1"})
+    os.symlink("nowhere", tmp_path / "d" / "broken")
+    shown = []
+    monkeypatch.setattr(cli, "notify", lambda title, text: shown.append(text))
+    args = [str(tmp_path / "d"), "-o", str(tmp_path / "o.zip"), "--codepage", "gbk", "--no-config", "--notify"]
+    assert cli.main(args) == 0
+    assert shown[0].endswith("; 1 warning(s): d/broken: left out (broken link)")

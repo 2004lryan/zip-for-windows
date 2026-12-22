@@ -147,7 +147,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"warning: {warning}", file=sys.stderr)
     if args.notify:
         size = os.path.getsize(result.path)
-        notify("Archive created", f"{os.path.basename(result.path)} ({size / 1048576:.1f} MB)")
+        text = f"{os.path.basename(result.path)} ({size / 1048576:.1f} MB)"
+        if result.warnings:
+            text += f"; {len(result.warnings)} warning(s): {result.warnings[0]}"
+        notify("Archive created", text)
     return 0
 
 

@@ -94,8 +94,10 @@ print(check_archive("received.zip"))
   use `--codepage utf-8` when you do not know the recipient.
 - Encryption, split archives and preserving Unix permissions or extended attributes are out of
   scope: the archive is meant to be opened on Windows.
-- Symbolic links to folders are skipped; symbolic links to files are stored as the file they
-  point to.
+- Symbolic links to files are stored as the file they point to. Links to folders and broken links
+  are left out, and so is a hidden file you select by name; zipwin prints a warning for each.
+- A file or folder you have no permission to read stops the run with an error, and no archive is
+  written.
 
 ## Development
 

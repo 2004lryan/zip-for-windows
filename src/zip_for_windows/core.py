@@ -14,6 +14,7 @@ from __future__ import annotations
 import fnmatch
 import os
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -203,28 +204,69 @@ def is_excluded(name: str, options: Options) -> bool:
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in options.excludes)
 
 
-def collect(items: Sequence[str], options: Options) -> Iterator[Tuple[str, List[str], bool]]:
-    """Yield (path on disk, archive path components, is_dir), sorted, skipping excluded names."""
+def _exclusion_reason(name: str, options: Options) -> str:
+    """Why ``is_excluded`` left out an item the user selected by name."""
+    if name in MAC_METADATA or name.startswith("._"):
+        return "macOS metadata"
+    if not options.keep_hidden and name.startswith("."):
+        return "hidden; use --keep-hidden to keep it"
+    return "matches an exclude pattern"
+
+
+def _unstorable(path: str) -> str:
+    """Why ``path`` is neither a file nor a folder to archive; raises OSError when it cannot be examined."""
+    try:
+        mode = os.stat(path).st_mode
+    except PermissionError:
+        raise
+    except OSError:
+        if os.path.islink(path):
+            return "broken link"
+        raise
+    return "link to a folder" if stat.S_ISDIR(mode) else "not a regular file"
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def collect(
+    items: Sequence[str], options: Options, skipped: Optional[List[str]] = None
+) -> Iterator[Tuple[str, List[str], bool]]:
+    """Yield (path on disk, archive path components, is_dir), sorted, skipping excluded names.
+
+    ``skipped`` receives a line for everything left out that the options do not account for: links that
+    cannot be stored, special files, and selected items whose own name is excluded. A folder that cannot
+    be read raises, as an unreadable file does.
+    """
+    skipped = [] if skipped is None else skipped
     for item in items:
         item = os.path.abspath(item.rstrip("/") or "/")
         top = os.path.basename(item)
         if is_excluded(top, options):
+            skipped.append(f"{top}: left out ({_exclusion_reason(top, options)})")
             continue
         if os.path.isdir(item) and not os.path.islink(item):
             yield item, [top], True
-            for root, dirs, files in os.walk(item):
-                dirs[:] = sorted(
-                    d for d in dirs if not is_excluded(d, options) and not os.path.islink(os.path.join(root, d))
-                )
+            for root, dirs, files in os.walk(item, onerror=_raise):
                 rel = os.path.relpath(root, os.path.dirname(item)).split(os.sep)
+                kept = sorted(d for d in dirs if not is_excluded(d, options))
+                dirs[:] = [d for d in kept if not os.path.islink(os.path.join(root, d))]
+                skipped += [f"{'/'.join(rel + [d])}: left out (link to a folder)" for d in kept if d not in dirs]
                 for d in dirs:
                     yield os.path.join(root, d), rel + [d], True
                 for f in sorted(files):
                     path = os.path.join(root, f)
-                    if not is_excluded(f, options) and os.path.isfile(path):
+                    if is_excluded(f, options):
+                        continue
+                    if os.path.isfile(path):
                         yield path, rel + [f], False
+                    else:
+                        skipped.append(f"{'/'.join(rel + [f])}: left out ({_unstorable(path)})")
         elif os.path.isfile(item):
             yield item, [top], False
+        else:
+            skipped.append(f"{top}: left out ({_unstorable(item)})")
 
 
 def _windows_key(name: str, encoding: str) -> str:
@@ -237,13 +279,15 @@ def _windows_key(name: str, encoding: str) -> str:
     return raw.decode("utf-8" if utf8 else encoding).lower()
 
 
-def plan(items: Sequence[str], options: Options) -> Tuple[List[Entry], List[Tuple[str, str]]]:
+def plan(
+    items: Sequence[str], options: Options, skipped: Optional[List[str]] = None
+) -> Tuple[List[Entry], List[Tuple[str, str]]]:
     """Turn the selection into archive entries with Windows-safe names that stay unique on extraction."""
     entries: List[Entry] = []
     renamed: List[Tuple[str, str]] = []
     taken: set = set()
     mapped: dict = {}  # original parent path -> cleaned parent path
-    for source, parts, is_dir in collect(items, options):
+    for source, parts, is_dir in collect(items, options, skipped):
         parent = "/".join(parts[:-1])
         clean_parent = mapped.get(parent, parent)
         leaf = windows_component(parts[-1], options.replace)
@@ -371,10 +415,11 @@ def make_zip(
         raise ValueError(f"the output {out} is one of the items to compress")
     if output and os.path.exists(out) and not overwrite:
         raise FileExistsError(f"{out} exists; pass --force to replace it")
-    entries, renamed = plan(items, options)
+    warnings: List[str] = []
+    entries, renamed = plan(items, options, warnings)
     if not entries:
-        raise ValueError("every selected item was excluded; nothing to compress")
-    warnings = [
+        raise ValueError(f"nothing to compress: {'; '.join(warnings)}")
+    warnings += [
         f"{e.name}: path is {len(e.name)} characters; Windows may refuse to extract paths near 260"
         for e in entries
         if len(e.name) > 200

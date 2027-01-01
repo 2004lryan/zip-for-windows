@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-31)
 
 - A folder that cannot be read now stops the run with an error (exit code 1); it used to be stored empty while zipwin reported success. The same goes for a link, inside a folder or selected directly, that points to a file or folder in a directory you have no permission to open: it used to be skipped with exit code 0 and now stops the run with a PermissionError.
 - Warn about links to folders, broken links, special files and individually selected items that are left out, also in the Quick Action's notification.
